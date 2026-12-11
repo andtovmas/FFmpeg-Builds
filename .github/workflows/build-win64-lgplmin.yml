@@ -1,0 +1,111 @@
+name: Build win64-lgplmin
+
+# Manual trigger only: a push never starts a build.
+on:
+  workflow_dispatch:
+    inputs:
+      publishRelease:
+        description: 'Publish the binary, sources and build info as a GitHub release'
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-win64-lgplmin
+  cancel-in-progress: false
+
+env:
+  DOCKER_BUILDKIT: 1
+  TARGET: win64
+  VARIANT: lgplmin
+
+jobs:
+  build:
+    name: Build win64-lgplmin
+    # Standard GitHub-hosted runner only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: ./util/free_disk_space.sh
+
+      - name: Reduce stages to the lgplmin set
+        run: ./util/lgplmin_prune.sh
+
+      # Builds the base image, the MinGW-w64 cross toolchain (crosstool-ng,
+      # from source) and every kept dependency stage locally. Nothing is
+      # pushed to a registry and no prebuilt image is pulled except the
+      # public Ubuntu base image named in images/base/Dockerfile.
+      - name: Build images
+        run: ./makeimage.sh "$TARGET" "$VARIANT"
+
+      - name: Build FFmpeg
+        run: ./build.sh "$TARGET" "$VARIANT"
+
+      - name: Collect corresponding source
+        run: |
+          set -euo pipefail
+          source "variants/${TARGET}-${VARIANT}.sh"
+          mkdir -p artifacts/source
+          # FFmpeg at the exact commit that was built.
+          git clone --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffsrc
+          git -C ffsrc archive --format=tar.gz --prefix="ffmpeg-${FFMPEG_COMMIT}/" \
+              -o "../artifacts/source/ffmpeg-${FFMPEG_COMMIT}.tar.gz" "$FFMPEG_COMMIT"
+          rm -rf ffsrc
+          # Sources of every dependency stage that was built and linked.
+          tar -C .cache/downloads -cf artifacts/source/dependency-sources.tar \
+              $(cd .cache/downloads && find . -maxdepth 1 -name '*_*.tar.xz' -printf '%f\n' | sort)
+          # The build scripts themselves, as used for this build.
+          git archive --format=tar.gz --prefix=ffmpeg-builds/ -o artifacts/source/build-scripts.tar.gz HEAD
+
+      - name: Build info
+        run: |
+          set -euo pipefail
+          cd artifacts
+          ZIP="$(ls -1 ffmpeg-*-win64-lgplmin.zip)"
+          rm -rf unz && mkdir unz && unzip -q "$ZIP" -d unz
+          {
+            echo "build-scripts commit: $GITHUB_SHA"
+            echo "build-scripts repository: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            echo "workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "runner: ${RUNNER_OS} ${RUNNER_ARCH} (${ImageOS:-unknown} ${ImageVersion:-unknown})"
+            echo
+            echo "sha256:"
+            (cd unz && find . -type f \( -name '*.exe' -o -name 'LICENSE.txt' \) -exec sha256sum {} +)
+            sha256sum "$ZIP" source/*
+            echo
+            echo "configure command (embedded in ffmpeg.exe, as printed by ffmpeg -buildconf):"
+            strings -n 8 unz/*/bin/ffmpeg.exe | grep -m1 -- '--prefix=' || true
+          } > build-info.txt
+          rm -rf unz
+          cat build-info.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-win64-lgplmin
+          path: |
+            artifacts/*.zip
+            artifacts/build-info.txt
+            artifacts/source/*
+
+      - name: Publish release
+        if: ${{ github.event.inputs.publishRelease == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source "variants/${TARGET}-${VARIANT}.sh"
+          TAG="lgplmin-$(date -u +%Y%m%d)-${FFMPEG_COMMIT:0:10}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "FFmpeg win64 lgplmin ${FFMPEG_COMMIT:0:10}" \
+            --notes-file artifacts/build-info.txt \
+            artifacts/*.zip artifacts/build-info.txt artifacts/source/*
