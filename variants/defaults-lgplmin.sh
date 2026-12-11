@@ -50,7 +50,7 @@ _DEMUXERS=(
 )
 
 _MUXERS=(
-    mp4 ipod mov hls wav flac mp3 image2 image2pipe rawvideo f32le null md5
+    mp4 ipod mov hls wav flac mp3 image2 image2pipe rawvideo pcm_f32le null md5
 )
 
 _PROTOCOLS=(

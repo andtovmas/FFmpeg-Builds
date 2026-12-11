@@ -51,11 +51,18 @@ Variant flags, in order:
 --enable-parser=h264,hevc,aac,mpeg4video,mjpeg,vp8,vp9,av1,mpegaudio,flac,opus,vorbis,ac3,png,webp,bmp,dnxhd
 --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,vp9_superframe_split
 --enable-demuxer=mov,matroska,avi,mp3,wav,flac,ogg,aiff,asf,aac,concat,image2,image_png_pipe,image_jpeg_pipe,image_bmp_pipe,image_webp_pipe,rawvideo
---enable-muxer=mp4,ipod,mov,hls,wav,flac,mp3,image2,image2pipe,rawvideo,f32le,null,md5
+--enable-muxer=mp4,ipod,mov,hls,wav,flac,mp3,image2,image2pipe,rawvideo,pcm_f32le,null,md5
 --enable-protocol=file,pipe,tcp,tls,http,https
 --enable-indev=lavfi
 --enable-filter=buffer,buffersink,abuffer,abuffersink,adelay,afade,aformat,alimiter,amix,anull,apad,aresample,asplit,atrim,dynaudnorm,volume,sine,showfreqs,showwaves,color,testsrc,smptebars,alphamerge,ass,blend,colorchannelmixer,crop,drawtext,extractplanes,fade,format,fps,gblur,geq,vflip,hflip,transpose,rotate,vstack,lagfun,metadata,null,nullsink,overlay,pad,scale,setpts,setsar,split,trim,unpremultiply,zoompan,scdet,aevalsrc,anoisesrc,anullsrc,gradients,psnr,ssim,select,testsrc2,volumedetect,pan,join
 ```
+
+Configure names a component by its internal name, which can differ from the
+name used at run time. The raw 32-bit float PCM muxer is `pcm_f32le` to
+configure but is still selected as `-f f32le` and listed as `f32le` by
+`ffmpeg -muxers`. Configure warns only when no name in a list matches, so a
+single misspelt name is dropped silently: check new names against the built
+binary's `-encoders`, `-decoders`, `-muxers` and similar listings.
 
 Flags added by the kept stages:
 
